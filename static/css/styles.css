@@ -217,7 +217,9 @@ button:disabled {
 }
 
 #pan-mode-btn.active,
-#pan-mode-btn.active:hover {
+#pan-mode-btn.active:hover,
+#laptop-mode-btn.active,
+#laptop-mode-btn.active:hover {
     border-color: #a7bce2;
     color: #244e91;
     background: #eaf1ff;
@@ -359,6 +361,7 @@ main {
     overflow: visible;
     transform-origin: 0 0;
     touch-action: none;
+    pointer-events: none;
 }
 
 #workspace-paint-input {

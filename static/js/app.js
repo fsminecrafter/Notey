@@ -18,6 +18,7 @@ let saveTimer = null;
 let saveQueue = Promise.resolve();
 let sharingDraft = [];
 let panMode = false;
+let laptopMode = false;
 let panX = 0;
 let panY = 0;
 let zoom = 1;
@@ -160,12 +161,15 @@ function updateToolbar() {
     document.getElementById("paint-mode-btn").disabled = !editable;
     document.getElementById("access-badge").textContent = currentBoard?.role || "";
     document.getElementById("pan-mode-btn").classList.toggle("active", panMode);
+    document.getElementById("laptop-mode-btn").classList.toggle("active", laptopMode);
     if (!editable) paintMode = false;
     document.getElementById("paint-mode-btn").classList.toggle("active", paintMode);
     updatePaintControls();
     document.getElementById("workspace-hint").textContent = paintMode
         ? "Paint anywhere · scroll to change brush size"
-        : "Add anything, then drag it anywhere · scroll to zoom · Move to pan";
+        : laptopMode
+            ? "Add anything, then drag it anywhere · arrow keys to move around · scroll to zoom"
+            : "Add anything, then drag it anywhere · scroll to zoom · Move to pan";
 }
 
 function updateViewTransform() {
@@ -1302,6 +1306,14 @@ function togglePanMode() {
     button.setAttribute("aria-pressed", String(panMode));
 }
 
+function toggleLaptopMode() {
+    laptopMode = !laptopMode;
+    const button = document.getElementById("laptop-mode-btn");
+    button.classList.toggle("active", laptopMode);
+    button.setAttribute("aria-pressed", String(laptopMode));
+    updateToolbar();
+}
+
 function renderShareList() {
     const list = document.getElementById("share-list");
     list.replaceChildren();
@@ -1571,6 +1583,7 @@ window.addEventListener("popstate", () => {
 });
 
 document.getElementById("pan-mode-btn").disabled = false;
+document.getElementById("laptop-mode-btn").disabled = false;
 document.getElementById("zoom-in-btn").disabled = false;
 document.getElementById("zoom-out-btn").disabled = false;
 document.getElementById("zoom-reset-btn").disabled = false;
@@ -1586,11 +1599,25 @@ window.addEventListener("resize", () => {
 });
 window.addEventListener("keydown", event => {
     const target = event.target;
+    if (laptopMode && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key) &&
+        !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ||
+            target instanceof HTMLSelectElement || target.isContentEditable ||
+            (target instanceof Element && target.closest("dialog")))) {
+        event.preventDefault();
+        const distance = event.shiftKey ? 100 : 40;
+        if (event.key === "ArrowUp") panY += distance;
+        if (event.key === "ArrowDown") panY -= distance;
+        if (event.key === "ArrowLeft") panX += distance;
+        if (event.key === "ArrowRight") panX -= distance;
+        updateViewTransform();
+        return;
+    }
     if (event.code !== "Space" || target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
     event.preventDefault();
     if (!event.repeat && !panMode) togglePanMode();
 });
+document.getElementById("laptop-mode-btn").addEventListener("click", toggleLaptopMode);
 window.addEventListener("keyup", event => {
     if (event.code === "Space" && panMode) togglePanMode();
 });

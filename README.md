@@ -46,9 +46,10 @@ python -m unittest discover -s tests
 
 Use the toolbar to place an object at the workspace center, drag its grip to
 move it, scroll to zoom, and select Move to pan the canvas (middle-drag also
-pans). Drag a sticky note's bottom-right corner to resize it. Paint mode draws
-across the whole workspace; its popover lets you choose Brush or Eraser, brush
-size, and colour. Paint marks stay visible when Paint mode is off.
+pans). Select Laptop to pan with the arrow keys (hold Shift to move farther).
+Drag a sticky note's bottom-right corner to resize it. Paint mode draws across
+the whole workspace; its popover lets you choose Brush or Eraser, brush size,
+and colour. Paint marks stay visible when Paint mode is off.
 Right-click a workspace item or list card to rename it, change its background
 colour using a preset or custom colour, or delete it.
 Existing device notes and lists are migrated into the shared workspace when
