@@ -1661,24 +1661,8 @@ async function exportBoardAsText(rootBoard) {
 }
 
 async function copyExportToClipboard(text) {
-    try {
-        if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
-        await navigator.clipboard.writeText(text);
-    } catch (clipboardError) {
-        const textarea = document.createElement("textarea");
-        textarea.value = text;
-        textarea.style.position = "fixed";
-        textarea.style.left = "-9999px";
-        document.body.appendChild(textarea);
-        textarea.select();
-        let copied = false;
-        try {
-            copied = typeof document.execCommand === "function" && document.execCommand("copy");
-        } finally {
-            textarea.remove();
-        }
-        if (!copied) throw clipboardError;
-    }
+    if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
+    await navigator.clipboard.writeText(text);
 }
 
 function showExportText(text) {

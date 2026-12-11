@@ -67,6 +67,7 @@ class NoteyTestCase(unittest.TestCase):
         scripts = self.client.get("/static/js/app.js")
         self.assertEqual(scripts.status_code, 200)
         self.assertNotIn(b"window.prompt", scripts.get_data())
+        self.assertNotIn(b"document.execCommand", scripts.get_data())
         scripts.close()
 
     def test_device_registration_requires_unique_nickname_and_token(self):
