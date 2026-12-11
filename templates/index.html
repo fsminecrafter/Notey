@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Notey</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
+</head>
+<body data-board-id="{{ board_id or '' }}">
+    <header class="topbar">
+        <a class="brand" href="/">Notey</a>
+        <select id="board-select" aria-label="Choose a board"></select>
+        <div class="top-actions">
+            <button id="add-note-btn" class="tool-button" type="button" disabled><span>▧</span> Note</button>
+            <button id="add-list-btn" class="tool-button" type="button" disabled><span>☷</span> List</button>
+            <button id="add-text-btn" class="tool-button" type="button" disabled><span>T</span> Text</button>
+            <button id="add-task-btn" class="tool-button" type="button" disabled><span>✓</span> Task</button>
+            <label class="tool-button button-label" for="image-upload"><span>▧</span> Image</label>
+            <button id="embed-board-btn" class="tool-button" type="button" disabled><span>▦</span> Board</button>
+            <div class="paint-tool-wrap">
+                <button id="paint-mode-btn" class="tool-button" type="button" disabled>Paint</button>
+                <div id="paint-controls" class="paint-controls" hidden>
+                    <div class="paint-tool-options" role="group" aria-label="Paint tool">
+                        <button id="paint-brush-btn" class="paint-tool-option selected" type="button" aria-pressed="true">Brush</button>
+                        <button id="paint-eraser-btn" class="paint-tool-option" type="button" aria-pressed="false">Eraser</button>
+                    </div>
+                    <label for="paint-size">Brush size</label>
+                    <div class="paint-size-row">
+                        <input id="paint-size" type="range" min="1" max="50" value="10" aria-label="Paint size">
+                        <output id="paint-size-value" for="paint-size">10</output>
+                    </div>
+                    <div id="paint-colors" class="paint-colors" role="group" aria-label="Paint colour"></div>
+                </div>
+            </div>
+            <button id="pan-mode-btn" class="tool-button" type="button" aria-pressed="false">Move</button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+            <button id="zoom-out-btn" class="zoom-button" type="button" aria-label="Zoom out">−</button>
+            <span id="zoom-level">100%</span>
+            <button id="zoom-in-btn" class="zoom-button" type="button" aria-label="Zoom in">+</button>
+            <button id="zoom-reset-btn" class="zoom-button reset-zoom" type="button">Reset</button>
+            <button id="new-board-btn" class="secondary-button" type="button" disabled>New board</button>
+            <button id="settings-btn" class="secondary-button" type="button" disabled>Settings</button>
+            <input id="image-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
+        </div>
+    </header>
+    <main>
+        <div id="board-heading">
+            <h1 id="board-title">Loading board…</h1>
+            <span id="access-badge"></span>
+            <span id="status-message" role="status" aria-live="polite"></span>
+        </div>
+        <section id="workspace-viewport" aria-label="Infinite workspace">
+            <div id="workspace-world"></div>
+            <svg id="workspace-paint-layer" aria-label="Workspace drawing"></svg>
+            <div id="workspace-paint-input" aria-hidden="true"></div>
+            <div id="workspace-hint" class="workspace-hint" aria-hidden="true">Drag notes, text, tasks, or images onto a list to add them · scroll to zoom · Move to pan</div>
+        </section>
+    </main>
+    <div id="item-context-menu" class="item-context-menu" role="menu" aria-label="Item actions" hidden>
+        <div id="item-context-actions">
+            <button type="button" role="menuitem" data-item-action="rename">Rename</button>
+            <button type="button" role="menuitem" data-item-action="colour">Colour</button>
+            <button type="button" role="menuitem" data-item-action="delete">Delete</button>
+        </div>
+        <div id="item-colour-options" hidden>
+            <button id="item-colour-back" class="item-context-back" type="button">← Back</button>
+            <div id="item-colour-palette" aria-label="Preset colours"></div>
+            <label for="item-custom-colour">Choose your own
+                <input id="item-custom-colour" type="color" value="#fffb85">
+            </label>
+        </div>
+    </div>
+
+    <dialog id="nickname-dialog">
+        <form id="nickname-form">
+            <h2>Choose your nickname</h2>
+            <p>Your nickname identifies this device when boards are shared with you.</p>
+            <label for="nickname-input">Nickname</label>
+            <input id="nickname-input" maxlength="32" required autocomplete="nickname">
+            <p id="nickname-error" class="form-error" aria-live="polite"></p>
+            <button type="submit">Continue</button>
+        </form>
+    </dialog>
+
+    <dialog id="settings-dialog">
+        <form id="settings-form">
+            <div class="dialog-heading">
+                <h2>Settings</h2>
+                <button class="close-dialog" type="button" aria-label="Close settings">×</button>
+            </div>
+            <label for="settings-nickname">Your nickname</label>
+            <div class="inline-form">
+                <input id="settings-nickname" maxlength="32" required>
+                <button id="save-nickname-btn" type="button">Save</button>
+            </div>
+            <p id="settings-error" class="form-error" aria-live="polite"></p>
+            <div id="sharing-settings">
+                <hr>
+                <h3>Workspace appearance</h3>
+                <label for="workspace-background">Background</label>
+                <select id="workspace-background">
+                    <option value="none">None</option>
+                    <option value="dotted" selected>Dotted</option>
+                    <option value="lines">Lines</option>
+                </select>
+                <hr>
+                <h3>Board access</h3>
+                <label for="visibility-select">Who can open this board?</label>
+                <select id="visibility-select">
+                    <option value="private">Private — only invited devices</option>
+                    <option value="link">Anyone with the link — view only</option>
+                </select>
+                <label for="share-nickname">Share with a nickname</label>
+                <div class="inline-form">
+                    <input id="share-nickname" maxlength="32" placeholder="Device nickname">
+                    <select id="share-role" aria-label="Access role">
+                        <option value="viewer">Viewer</option>
+                        <option value="commentator">Commentator</option>
+                        <option value="editor">Editor</option>
+                    </select>
+                    <button id="add-share-btn" type="button">Add</button>
+                </div>
+                <ul id="share-list"></ul>
+                <p id="settings-save-status" class="settings-save-status" role="status" aria-live="polite">Changes save automatically.</p>
+                <div id="link-sharing" class="link-sharing">
+                    <input id="share-link" readonly aria-label="Board link">
+                    <button id="copy-link-btn" type="button">Copy link</button>
+                </div>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="prompt-dialog">
+        <form id="prompt-form">
+            <div class="dialog-heading">
+                <h2 id="prompt-title"></h2>
+                <button id="prompt-close-btn" class="close-dialog" type="button" aria-label="Close dialog">×</button>
+            </div>
+            <label id="prompt-label" for="prompt-input">Name</label>
+            <input id="prompt-input" maxlength="120" autocomplete="off">
+            <div class="dialog-actions">
+                <button id="prompt-cancel-btn" type="button">Cancel</button>
+                <button id="prompt-submit-btn" class="primary-button" type="submit">Continue</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="board-picker-dialog">
+        <form id="board-picker-form">
+            <div class="dialog-heading">
+                <h2>Add a board</h2>
+                <button id="board-picker-close-btn" class="close-dialog" type="button" aria-label="Close dialog">×</button>
+            </div>
+            <label for="board-picker-select">Choose a board to place on this workspace</label>
+            <select id="board-picker-select"></select>
+            <div class="dialog-actions">
+                <button id="board-picker-cancel-btn" type="button">Cancel</button>
+                <button class="primary-button" type="submit">Add board</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

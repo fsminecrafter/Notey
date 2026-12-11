@@ -1,49 +1,59 @@
 # Notey
 
-A web-based sticky notes app that lets you create, move, edit, and color sticky notes on a board — **plus** a paint mode where you can paint on each note with a brush of adjustable size, paint or erase with mouse clicks, and have your work saved persistently.
+Notey is a browser-based collaborative board app with one infinite, pannable
+and zoomable workspace. Place and freely arrange lists, text, standalone
+tasks, images, embedded boards, and colorful sticky notes on the same canvas.
+Resize sticky notes from either corner, and paint anywhere on the workspace.
+Each browser device has a nickname that can be changed in Settings. Board
+owners can choose a dotted, lined, or plain workspace background in Settings;
+dotted is the default.
 
----
+Board owners can invite registered device nicknames as Viewers, Commentators,
+or Editors. Boards are private by default; enabling "Anyone with the link"
+creates a view-only link. Commentators can add comments, while Editors can
+change board content. Images can be pasted or uploaded (PNG, JPEG, GIF, or
+WebP, up to 1 MB each).
 
-## Features
+## Getting started
 
-- Create multiple sticky notes with editable text.
-- Drag and drop sticky notes anywhere on the board.
-- Change sticky note background color by middle-click cycling through presets.
-- **Paint Mode**:
-  - Toggle paint mode on/off with a button.
-  - Use mouse wheel to adjust brush size (5–50 px).
-  - Left click to paint dots on a sticky note.
-  - Right click to erase paint dots near cursor.
-  - Painted dots are saved and persist across reloads.
-- Notes and painted content saved to backend per device UUID.
-- Responsive UI with smooth dragging and painting interactions.
+Python 3.10 or newer is recommended.
 
----
+```bash
+python -m pip install -r requirements.txt
+python app.py
+```
 
-## Getting Started
+Open <http://localhost:5000> in a browser and choose a unique nickname for
+that device. To invite someone by nickname, they must first open Notey on
+their device and register a nickname. Boards and device profiles are stored
+as JSON files in the `data/` directory. Set `NOTEY_DATA_DIR` to use a
+different storage directory.
 
-### Prerequisites
+## Project layout
 
-Pyhton, flask, json, computer, potato
+- `app.py` - application entry point
+- `notey/` - Flask application package and routes
+- `templates/` - HTML templates
+- `static/` - browser CSS and JavaScript
+- `tests/` - application tests
 
+## Tests
 
-### How to use
+```bash
+python -m unittest discover -s tests
+```
 
-1. Download the repository.
-2. Install the prerequisites.
-3. Run the app.py
-4. Open you'r Web browser
-5. Copy paste the addres you get in the terminal
+Use the toolbar to place an object at the workspace center, drag its grip to
+move it, scroll to zoom, and select Move to pan the canvas (middle-drag also
+pans). Drag a sticky note's bottom-right corner to resize it. Paint mode draws
+across the whole workspace; its popover lets you choose Brush or Eraser, brush
+size, and colour. Paint marks stay visible when Paint mode is off.
+Right-click a workspace item or list card to rename it, change its background
+colour using a preset or custom colour, or delete it.
+Existing device notes and lists are migrated into the shared workspace when
+the device first registers. The older `/notes/<device-id>` API remains
+available for compatibility.
 
-Each note object format:
-```json
-{
-  "id": "uuid",
-  "content": "text content",
-  "x": 100,
-  "y": 100,
-  "color": "#fffb85",
-  "paint": [
-    {"x": 50, "y": 60, "color": "#000000", "size": 10}
-  ]
-}
+Device credentials are stored in that browser's local storage. Use HTTPS when
+exposing the app over an untrusted network; anyone with a board link can view
+that board while link access is enabled.
