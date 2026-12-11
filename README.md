@@ -6,7 +6,8 @@ tasks, images, embedded boards, and colorful sticky notes on the same canvas.
 Resize sticky notes from either corner, and paint anywhere on the workspace.
 Each browser device has a nickname that can be changed in Settings. Board
 owners can choose a dotted, lined, or plain workspace background in Settings;
-dotted is the default.
+dotted is the default. Nickname, background, visibility, and sharing changes
+save automatically.
 
 Board owners can invite registered device nicknames as Viewers, Commentators,
 or Editors. Boards are private by default; enabling "Anyone with the link"

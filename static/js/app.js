@@ -1351,7 +1351,7 @@ function openSettings() {
         document.getElementById("link-sharing").hidden = currentBoard.visibility !== "link";
     }
     document.getElementById("settings-error").textContent = "";
-    document.getElementById("settings-save-status").textContent = "Changes save automatically.";
+    document.getElementById("settings-save-status").textContent = "Board settings save automatically.";
     document.getElementById("settings-dialog").showModal();
 }
 
@@ -1410,6 +1410,10 @@ function saveSharing() {
         if (currentBoard === board && revision === settingsSaveRevision) {
             viewport.dataset.background = result.background;
             document.getElementById("link-sharing").hidden = result.visibility !== "link";
+            document.getElementById("workspace-background").value = result.background;
+            document.getElementById("visibility-select").value = result.visibility;
+            sharingDraft = result.shares.map(share => ({ ...share }));
+            renderShareList();
             document.getElementById("settings-save-status").textContent = "Settings saved.";
         }
     }).catch(requestError => {
@@ -1431,7 +1435,10 @@ document.getElementById("image-upload").addEventListener("change", event => {
     event.target.value = "";
 });
 document.getElementById("settings-btn").addEventListener("click", openSettings);
-document.getElementById("settings-form").addEventListener("submit", event => event.preventDefault());
+document.getElementById("settings-form").addEventListener("submit", event => {
+    event.preventDefault();
+    if (document.getElementById("settings-nickname").value !== profile.nickname) saveNickname();
+});
 document.getElementById("paint-mode-btn").addEventListener("click", () => {
     paintMode = !paintMode;
     if (paintMode && panMode) togglePanMode();
@@ -1469,7 +1476,7 @@ document.getElementById("zoom-reset-btn").addEventListener("click", () => {
 document.querySelector(".close-dialog").addEventListener("click", () => {
     document.getElementById("settings-dialog").close();
 });
-document.getElementById("save-nickname-btn").addEventListener("click", saveNickname);
+document.getElementById("settings-nickname").addEventListener("change", saveNickname);
 document.getElementById("add-share-btn").addEventListener("click", () => {
     const input = document.getElementById("share-nickname");
     const nickname = input.value.trim();
