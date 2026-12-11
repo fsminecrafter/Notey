@@ -58,6 +58,7 @@ class NoteyTestCase(unittest.TestCase):
         self.assertIn(b'id="paint-eraser-btn"', response.data)
         self.assertIn(b'id="settings-board-name"', response.data)
         self.assertIn(b'id="delete-current-board-btn"', response.data)
+        self.assertIn(b'id="export-board-btn"', response.data)
         self.assertIn(b'data-item-action="arrange"', response.data)
         scripts = self.client.get("/static/js/app.js")
         self.assertEqual(scripts.status_code, 200)

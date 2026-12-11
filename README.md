@@ -59,6 +59,7 @@ Shift-click workspace items to select several, then drag any selected item's
 grip to move the group. Board owners can rename or delete the current board in
 Settings; deleting a task from a list asks for confirmation.
 Drag a task's grip within its list to change the order.
+Use Settings to copy the board and embedded sub-boards as sorted plain text.
 Right-click a selected item to apply Rename, Colour, Delete, and supported task
 actions to the whole selection. Arrange evens out spacing while preserving rows
 and columns.

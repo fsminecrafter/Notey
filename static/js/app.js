@@ -172,6 +172,7 @@ function updateToolbar() {
     document.getElementById("image-upload").disabled = !editable;
     document.getElementById("settings-btn").disabled = !profile;
     document.getElementById("new-board-btn").disabled = !profile;
+    document.getElementById("export-board-btn").disabled = !currentBoard;
     document.getElementById("paint-mode-btn").disabled = !editable;
     document.getElementById("access-badge").textContent = currentBoard?.role || "";
     document.getElementById("pan-mode-btn").classList.toggle("active", panMode);
@@ -1589,6 +1590,120 @@ function renderShareList() {
     }
 }
 
+function appendExportText(lines, indent, text) {
+    if (!text) return;
+    for (const line of String(text).split(/\r?\n/)) {
+        lines.push(`${indent}  ${line}`);
+    }
+}
+
+function appendExportComments(lines, indent, comments) {
+    for (const comment of comments || []) {
+        lines.push(`${indent}  Comment by ${comment.author}: ${comment.text}`);
+    }
+}
+
+async function exportBoardAsText(rootBoard) {
+    const lines = [];
+    const includedBoards = new Set([rootBoard.id]);
+    const quote = value => JSON.stringify(String(value || ""));
+    const position = value => Number.isFinite(value) ? value : 0;
+
+    async function appendBoard(board, depth) {
+        const indent = "  ".repeat(depth);
+        if (lines.length) lines.push("");
+        lines.push(`${indent}Board ${quote(board.name || "Untitled board")}`);
+        const items = (board.items || [])
+            .map((item, index) => ({ item, index }))
+            .sort((a, b) =>
+                position(a.item.y) - position(b.item.y) ||
+                position(a.item.x) - position(b.item.x) ||
+                a.index - b.index
+            );
+
+        for (const { item } of items) {
+            lines.push("");
+            if (item.kind === "list") {
+                lines.push(`${indent}List ${quote(item.title || "Untitled list")}`);
+                for (const card of item.cards || []) {
+                    const text = String(card.text || "").trim();
+                    const title = String(card.title || "").trim();
+                    const textLines = text.split(/\r?\n/);
+                    const label = title || textLines.shift() || (card.image ? "Image task" : "Task");
+                    lines.push(`${indent}* ${label}`);
+                    appendExportText(lines, indent, title ? text : textLines.join("\n"));
+                    if (card.image) lines.push(`${indent}  [Image attached]`);
+                    appendExportComments(lines, indent, card.comments);
+                }
+            } else if (item.kind === "board") {
+                const title = item.title || "Embedded board";
+                lines.push(`${indent}Embedded board ${quote(title)}`);
+                if (includedBoards.has(item.board_id)) {
+                    lines.push(`${indent}  [Already included above]`);
+                    continue;
+                }
+                includedBoards.add(item.board_id);
+                const nestedBoard = await api(`/api/boards/${item.board_id}`);
+                await appendBoard(nestedBoard, depth + 1);
+            } else {
+                const label = {
+                    note: "Post-it",
+                    text: "Text",
+                    task: "Task",
+                    image: "Image"
+                }[item.kind] || "Item";
+                lines.push(`${indent}${label}${item.title ? ` ${quote(item.title)}` : ""}`);
+                appendExportText(lines, indent, item.text);
+                if (item.kind === "image" || item.image) {
+                    lines.push(`${indent}  [Image attached]`);
+                }
+                appendExportComments(lines, indent, item.comments);
+            }
+        }
+    }
+
+    await appendBoard(rootBoard, 0);
+    return lines.join("\n").trim();
+}
+
+async function copyExportToClipboard(text) {
+    try {
+        if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
+        await navigator.clipboard.writeText(text);
+        return;
+    } catch (clipboardError) {
+        const textarea = document.createElement("textarea");
+        textarea.value = text;
+        textarea.style.position = "fixed";
+        textarea.style.left = "-9999px";
+        document.body.appendChild(textarea);
+        textarea.select();
+        let copied = false;
+        try {
+            copied = typeof document.execCommand === "function" && document.execCommand("copy");
+        } finally {
+            textarea.remove();
+        }
+        if (!copied) throw clipboardError;
+    }
+}
+
+async function exportCurrentBoard() {
+    const board = currentBoard;
+    if (!board) return;
+    const button = document.getElementById("export-board-btn");
+    button.disabled = true;
+    try {
+        const text = await exportBoardAsText(board);
+        await copyExportToClipboard(text);
+        announce("Board and sub-boards copied as text");
+    } catch (error) {
+        announce(error.message, true);
+    } finally {
+        button.disabled = !currentBoard;
+    }
+}
+
 function openSettings() {
     document.getElementById("settings-nickname").value = profile.nickname;
     updateLaptopSpeedControl();
@@ -1758,6 +1873,7 @@ document.getElementById("image-upload").addEventListener("change", event => {
     event.target.value = "";
 });
 document.getElementById("settings-btn").addEventListener("click", openSettings);
+document.getElementById("export-board-btn").addEventListener("click", exportCurrentBoard);
 document.getElementById("rename-current-board-btn").addEventListener("click", renameCurrentBoard);
 document.getElementById("delete-current-board-btn").addEventListener("click", deleteCurrentBoard);
 document.getElementById("settings-form").addEventListener("submit", event => {
