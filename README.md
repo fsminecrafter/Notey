@@ -46,13 +46,22 @@ python -m unittest discover -s tests
 
 Use the toolbar to place an object at the workspace center, drag its grip to
 move it, scroll to zoom, and select Move to pan the canvas (middle-drag also
-pans). Select Laptop to pan with the arrow keys (hold Shift to move farther).
-Adjust the smooth Laptop pan speed in Settings while Laptop mode is enabled.
+pans). Toggle Laptop mode from the toolbar or Settings to pan with the arrow
+keys (hold Shift to move faster). Adjust its smooth pan speed in Settings while
+Laptop mode is enabled.
 Drag a sticky note's bottom-right corner to resize it. Paint mode draws across
 the whole workspace; its popover lets you choose Brush or Eraser, brush size,
 and colour. Paint marks stay visible when Paint mode is off.
 Right-click a workspace item or list card to rename it, change its background
-colour using a preset or custom colour, or delete it.
+colour, delete it, or use the available task actions to attach an image or add
+a comment. Existing comments remain visible on their tasks.
+Shift-click workspace items to select several, then drag any selected item's
+grip to move the group. Board owners can rename or delete the current board in
+Settings; deleting a task from a list asks for confirmation.
+Drag a task's grip within its list to change the order.
+Right-click a selected item to apply Rename, Colour, Delete, and supported task
+actions to the whole selection. Arrange evens out spacing while preserving rows
+and columns.
 Existing device notes and lists are migrated into the shared workspace when
 the device first registers. The older `/notes/<device-id>` API remains
 available for compatibility.

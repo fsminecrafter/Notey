@@ -56,6 +56,9 @@ class NoteyTestCase(unittest.TestCase):
         self.assertIn(b'id="prompt-dialog"', response.data)
         self.assertIn(b'id="workspace-paint-input"', response.data)
         self.assertIn(b'id="paint-eraser-btn"', response.data)
+        self.assertIn(b'id="settings-board-name"', response.data)
+        self.assertIn(b'id="delete-current-board-btn"', response.data)
+        self.assertIn(b'data-item-action="arrange"', response.data)
         scripts = self.client.get("/static/js/app.js")
         self.assertEqual(scripts.status_code, 200)
         self.assertNotIn(b"window.prompt", scripts.get_data())
@@ -84,6 +87,51 @@ class NoteyTestCase(unittest.TestCase):
         )
         self.assertEqual(renamed.status_code, 200)
         self.assertEqual(renamed.get_json()["nickname"], "After")
+
+    def test_board_owner_can_rename_and_delete_board(self):
+        owner = self.register_device("Board manager")
+        board_id = owner["board_id"]
+        renamed = self.client.put(
+            f"/api/boards/{board_id}/name",
+            json={"name": "Planning"},
+            headers=owner["headers"],
+        )
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.get_json()["name"], "Planning")
+        self.assertEqual(
+            self.client.get(f"/api/boards/{board_id}", headers=owner["headers"]).get_json()["name"],
+            "Planning",
+        )
+
+        other = self.register_device("Not the owner")
+        denied_rename = self.client.put(
+            f"/api/boards/{board_id}/name",
+            json={"name": "Not allowed"},
+            headers=other["headers"],
+        )
+        denied_delete = self.client.delete(
+            f"/api/boards/{board_id}",
+            headers=other["headers"],
+        )
+        self.assertEqual(denied_rename.status_code, 403)
+        self.assertEqual(denied_delete.status_code, 403)
+
+        deleted = self.client.delete(f"/api/boards/{board_id}", headers=owner["headers"])
+        self.assertEqual(deleted.status_code, 200)
+        self.assertEqual(self.client.get(f"/api/boards/{board_id}", headers=owner["headers"]).status_code, 404)
+        refreshed = self.client.get(f"/api/session/{owner['id']}", headers=owner["headers"]).get_json()
+        self.assertFalse(any(board["id"] == board_id for board in refreshed["boards"]))
+
+    def test_board_rename_rejects_empty_or_long_names(self):
+        owner = self.register_device("Board name validation")
+        board_id = owner["board_id"]
+        for data in [{"name": " "}, {"name": "x" * 81}, ["not", "an", "object"]]:
+            response = self.client.put(
+                f"/api/boards/{board_id}/name",
+                json=data,
+                headers=owner["headers"],
+            )
+            self.assertEqual(response.status_code, 400)
 
     def test_legacy_notes_are_migrated_to_the_default_board(self):
         legacy_id = str(uuid.uuid4())
@@ -301,6 +349,7 @@ class NoteyTestCase(unittest.TestCase):
             headers=commentator["headers"],
         )
         self.assertEqual(added_comment.status_code, 200)
+        self.assertEqual(added_comment.get_json()["comment"]["author"], "Commentator")
         stored = self.client.get(f"/api/boards/{board_id}", headers=owner["headers"]).get_json()
         self.assertEqual(stored["lists"][0]["cards"][0]["comments"][0]["author"], "Commentator")
         loose_comment = self.client.post(

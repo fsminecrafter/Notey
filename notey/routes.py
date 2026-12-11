@@ -537,6 +537,35 @@ def create_board():
     return jsonify({"id": board["id"], "name": board["name"], "role": "owner"}), 201
 
 
+@bp.route("/api/boards/<board_id>/name", methods=["PUT"])
+def rename_board(board_id):
+    board = _board(board_id)
+    if board is None:
+        return jsonify({"message": "Board not found"}), 404
+    profile = _authenticated_device()
+    if _board_role(board, profile) != "owner":
+        return jsonify({"message": "Only the board owner can rename this board"}), 403
+    data = request.get_json(silent=True)
+    name = data.get("name") if isinstance(data, dict) else None
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+        return jsonify({"message": "Board name must be between 1 and 80 characters"}), 400
+    board["name"] = name.strip()
+    _write("boards", board_id, board)
+    return jsonify({"status": "success", "name": board["name"]})
+
+
+@bp.route("/api/boards/<board_id>", methods=["DELETE"])
+def delete_board(board_id):
+    board = _board(board_id)
+    if board is None:
+        return jsonify({"message": "Board not found"}), 404
+    profile = _authenticated_device()
+    if _board_role(board, profile) != "owner":
+        return jsonify({"message": "Only the board owner can delete this board"}), 403
+    os.remove(_path("boards", board_id))
+    return jsonify({"status": "success"})
+
+
 @bp.route("/api/boards/<board_id>", methods=["GET"])
 def get_board(board_id):
     board = _board(board_id)
@@ -686,13 +715,14 @@ def add_comment(board_id):
         cards = [item] if item.get("kind") == "task" else item.get("cards", [])
         for card in cards:
             if card.get("id") == card_id:
-                card.setdefault("comments", []).append({
+                comment = {
                     "id": str(uuid.uuid4()),
                     "author": profile["nickname"],
                     "text": text.strip(),
                     "created_at": datetime.now(timezone.utc).isoformat(),
-                })
+                }
+                card.setdefault("comments", []).append(comment)
                 _sync_legacy_content(board)
                 _write("boards", board_id, board)
-                return jsonify({"status": "success"})
+                return jsonify({"status": "success", "comment": comment})
     return jsonify({"message": "Task not found"}), 404

@@ -61,7 +61,11 @@
         <div id="item-context-actions">
             <button type="button" role="menuitem" data-item-action="rename">Rename</button>
             <button type="button" role="menuitem" data-item-action="colour">Colour</button>
+            <button type="button" role="menuitem" data-item-action="attach-image" hidden>Attach image</button>
+            <button type="button" role="menuitem" data-item-action="remove-image" hidden>Remove image</button>
+            <button type="button" role="menuitem" data-item-action="comment" hidden>Comment</button>
             <button type="button" role="menuitem" data-item-action="delete">Delete</button>
+            <button type="button" role="menuitem" data-item-action="arrange" hidden>Arrange</button>
         </div>
         <div id="item-colour-options" hidden>
             <button id="item-colour-back" class="item-context-back" type="button">← Back</button>
@@ -71,6 +75,7 @@
             </label>
         </div>
     </div>
+    <input id="context-image-upload" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 
     <dialog id="nickname-dialog">
         <form id="nickname-form">
@@ -95,7 +100,20 @@
             </div>
             <p class="settings-save-status">Your nickname saves automatically when changed.</p>
             <p id="settings-error" class="form-error" aria-live="polite"></p>
+            <div id="board-management" hidden>
+                <h3>Current board</h3>
+                <label for="settings-board-name">Board name</label>
+                <div class="inline-form">
+                    <input id="settings-board-name" maxlength="80" required>
+                    <button id="rename-current-board-btn" type="button">Rename</button>
+                </div>
+                <button id="delete-current-board-btn" class="danger-button" type="button">Delete board</button>
+            </div>
             <h3>Laptop mode</h3>
+            <label class="laptop-mode-switch" for="laptop-mode-setting">
+                <span>Use arrow keys to pan</span>
+                <input id="laptop-mode-setting" type="checkbox" role="switch">
+            </label>
             <label for="laptop-pan-speed">Pan speed</label>
             <div class="laptop-speed-row">
                 <input id="laptop-pan-speed" type="range" min="150" max="1800" step="50" value="900" disabled>

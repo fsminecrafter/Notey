@@ -41,6 +41,8 @@ let brushColor = "#222222";
 let placementIndex = 0;
 let activeStroke = null;
 let contextTarget = null;
+let pendingImageTarget = null;
+let selectedItemIds = new Set();
 let settingsSaveQueue = Promise.resolve();
 let settingsSaveRevision = 0;
 
@@ -173,16 +175,15 @@ function updateToolbar() {
     document.getElementById("paint-mode-btn").disabled = !editable;
     document.getElementById("access-badge").textContent = currentBoard?.role || "";
     document.getElementById("pan-mode-btn").classList.toggle("active", panMode);
-    document.getElementById("laptop-mode-btn").classList.toggle("active", laptopMode);
-    updateLaptopSpeedControl();
+    updateLaptopModeControl();
     if (!editable) paintMode = false;
     document.getElementById("paint-mode-btn").classList.toggle("active", paintMode);
     updatePaintControls();
     document.getElementById("workspace-hint").textContent = paintMode
         ? "Paint anywhere · scroll to change brush size"
         : laptopMode
-            ? "Add anything, then drag it anywhere · arrow keys to move around · scroll to zoom"
-            : "Add anything, then drag it anywhere · scroll to zoom · Move to pan";
+            ? "Shift-click items to select multiples · drag a selected grip to move them · arrow keys to pan"
+            : "Add anything, then drag it anywhere · scroll to zoom · Move to pan · Shift-click to select multiples";
 }
 
 function updateViewTransform() {
@@ -259,6 +260,7 @@ async function loadBoard(boardId, shareToken = "") {
     nextBoard.items ||= [];
     nextBoard.background ||= "dotted";
     nextBoard.paint ||= [];
+    selectedItemIds.clear();
     currentBoard = nextBoard;
     currentShareToken = shareToken;
 
@@ -323,7 +325,7 @@ function createItem(kind, properties = {}) {
     return item;
 }
 
-function askForText(title, initialValue = "", label = "Name") {
+function askForText(title, initialValue = "", label = "Name", maxLength = 120) {
     const dialog = document.getElementById("prompt-dialog");
     const form = document.getElementById("prompt-form");
     const input = document.getElementById("prompt-input");
@@ -338,6 +340,7 @@ function askForText(title, initialValue = "", label = "Name") {
         document.getElementById("prompt-title").textContent = title;
         document.getElementById("prompt-label").textContent = label;
         input.value = initialValue;
+        input.maxLength = maxLength;
         form.onsubmit = event => {
             event.preventDefault();
             finish(input.value);
@@ -477,6 +480,7 @@ function createHeader(item, element, label) {
         remove.title = "Remove from workspace";
         remove.addEventListener("click", () => {
             currentBoard.items = currentBoard.items.filter(candidate => candidate.id !== item.id);
+            selectedItemIds.delete(item.id);
             element.remove();
             scheduleSave();
         });
@@ -497,8 +501,8 @@ function closeItemContextMenu() {
 
 function applyItemColour(color) {
     if (!contextTarget || currentBoard !== contextTarget.board) return;
-    const target = contextTarget.card || contextTarget.item;
-    target.color = color;
+    const targets = contextTarget.items || [contextTarget.card || contextTarget.item];
+    for (const target of targets) target.color = color;
     const board = contextTarget.board;
     closeItemContextMenu();
     renderWorkspace();
@@ -506,7 +510,7 @@ function applyItemColour(color) {
 }
 
 function openItemContextMenu(event) {
-    if (!canEdit()) return;
+    if (!canEdit() && !canComment()) return;
     const cardElement = event.target.closest(".list-task");
     let target;
     if (cardElement) {
@@ -523,10 +527,34 @@ function openItemContextMenu(event) {
         if (item) target = { board: currentBoard, item };
     }
     if (!target) return;
+    if (target.item && selectedItemIds.has(target.item.id)) {
+        const items = currentBoard.items.filter(item => selectedItemIds.has(item.id));
+        if (items.length > 1) target.items = items;
+    }
+
+    const targets = target.items || [target.card || target.item];
+    const editable = canEdit();
+    const commentable = canComment() && (
+        Boolean(target.card) ||
+        (target.items ? target.items.every(item => item.kind === "task") : target.item?.kind === "task")
+    );
+    const attachable = editable && (
+        Boolean(target.card) ||
+        (target.items ? target.items.every(item => item.kind === "task") : target.item?.kind === "task")
+    );
+    if (!editable && !commentable) return;
 
     event.preventDefault();
     contextTarget = target;
     const menu = document.getElementById("item-context-menu");
+    menu.querySelector('[data-item-action="rename"]').hidden = !editable;
+    menu.querySelector('[data-item-action="colour"]').hidden = !editable;
+    menu.querySelector('[data-item-action="attach-image"]').hidden = !attachable;
+    menu.querySelector('[data-item-action="remove-image"]').hidden =
+        !attachable || !targets.some(item => item.image);
+    menu.querySelector('[data-item-action="comment"]').hidden = !commentable;
+    menu.querySelector('[data-item-action="delete"]').hidden = !editable;
+    menu.querySelector('[data-item-action="arrange"]').hidden = !editable || !target.items;
     menu.hidden = false;
     const bounds = menu.getBoundingClientRect();
     menu.style.left = `${Math.max(8, Math.min(event.clientX, innerWidth - bounds.width - 8))}px`;
@@ -563,18 +591,65 @@ function initializeItemContextMenu() {
         }
         const target = contextTarget;
         const object = target.card || target.item;
+        const targets = target.items || [object];
+        if (action === "attach-image") {
+            pendingImageTarget = { board: target.board, objects: targets };
+            closeItemContextMenu();
+            const input = document.getElementById("context-image-upload");
+            input.value = "";
+            input.click();
+            return;
+        }
+        if (action === "remove-image") {
+            for (const item of targets) item.image = null;
+            closeItemContextMenu();
+            renderWorkspace();
+            scheduleSave(target.board);
+            return;
+        }
+        if (action === "comment") {
+            closeItemContextMenu();
+            const text = await askForText("Add a comment", "", "Comment", 2000);
+            if (!text?.trim() || currentBoard !== target.board) return;
+            try {
+                for (const item of targets) {
+                    const result = await api(`/api/boards/${target.board.id}/comments`, {
+                        method: "POST",
+                        body: JSON.stringify({ card_id: item.id, text })
+                    });
+                    item.comments ||= [];
+                    item.comments.push(result.comment);
+                }
+                if (currentBoard === target.board) renderWorkspace();
+                announce("Comment added");
+            } catch (error) {
+                if (currentBoard === target.board) renderWorkspace();
+                announce(error.message, true);
+            }
+            return;
+        }
         if (action === "rename") {
             closeItemContextMenu();
-            const name = await askForText("Rename item", object.title || "", "Name");
+            const name = await askForText(
+                target.items ? "Rename selected items" : "Rename item",
+                target.items ? "" : object.title || "",
+                "Name"
+            );
             if (!name?.trim() || currentBoard !== target.board) return;
-            object.title = name.trim().slice(0, 120);
+            for (const item of target.items || [object]) item.title = name.trim().slice(0, 120);
         } else if (action === "delete") {
             if (target.card) {
+                if (!window.confirm("Are you sure you want to delete this task?")) return;
                 target.list.cards = target.list.cards.filter(card => card.id !== target.card.id);
             } else {
-                target.board.items = target.board.items.filter(item => item.id !== target.item.id);
+                const deletedIds = new Set((target.items || [target.item]).map(item => item.id));
+                target.board.items = target.board.items.filter(item => !deletedIds.has(item.id));
             }
             closeItemContextMenu();
+        } else if (action === "arrange" && target.items) {
+            closeItemContextMenu();
+            arrangeSelectedItems(target.items, target.board);
+            return;
         } else {
             return;
         }
@@ -588,6 +663,20 @@ function initializeItemContextMenu() {
     });
     document.getElementById("item-custom-colour").addEventListener("change", event => {
         applyItemColour(event.target.value);
+    });
+    document.getElementById("context-image-upload").addEventListener("change", event => {
+        const input = event.target;
+        const file = input.files[0];
+        const target = pendingImageTarget;
+        pendingImageTarget = null;
+        input.value = "";
+        if (!file || !target || !canEdit(target.board)) return;
+        readImageFile(file, image => {
+            if (!canEdit(target.board)) return;
+            for (const item of target.objects) item.image = image;
+            if (currentBoard === target.board) renderWorkspace();
+            scheduleSave(target.board);
+        });
     });
     world.addEventListener("contextmenu", openItemContextMenu);
     document.addEventListener("pointerdown", event => {
@@ -610,6 +699,91 @@ function findListAtPoint(clientX, clientY) {
         }
     }
     return null;
+}
+
+function findListCardInsertionPoint(listElement, draggedCardId, centerY) {
+    const siblings = Array.from(listElement.querySelectorAll(".list-task"))
+        .filter(element => element.dataset.taskId !== draggedCardId);
+    for (const [index, element] of siblings.entries()) {
+        const bounds = element.getBoundingClientRect();
+        if (centerY < bounds.top + bounds.height / 2) {
+            return { index, element, markerClass: "reorder-before" };
+        }
+    }
+    const last = siblings.at(-1);
+    return {
+        index: siblings.length,
+        element: last || null,
+        markerClass: last ? "reorder-after" : null
+    };
+}
+
+function arrangeSelectedItems(items, board) {
+    if (currentBoard !== board || items.length < 2) return;
+    const elementsById = new Map(
+        Array.from(world.querySelectorAll(".world-item"), element => [element.dataset.itemId, element])
+    );
+    const entries = items.map(item => {
+        const element = elementsById.get(item.id);
+        return element && {
+            item,
+            x: item.x,
+            y: item.y,
+            width: Math.max(1, element.offsetWidth),
+            height: Math.max(1, element.offsetHeight)
+        };
+    }).filter(Boolean);
+    if (entries.length < 2) return;
+
+    const rows = [];
+    for (const entry of [...entries].sort((a, b) => a.y - b.y)) {
+        const row = rows.at(-1);
+        const tolerance = row
+            ? Math.max(12, Math.min(40, Math.min(row.minHeight, entry.height) * 0.2))
+            : 0;
+        if (!row || entry.y - row.anchor > tolerance) {
+            rows.push({ anchor: entry.y, minHeight: entry.height, items: [entry] });
+        } else {
+            row.minHeight = Math.min(row.minHeight, entry.height);
+            row.items.push(entry);
+        }
+    }
+
+    for (const row of rows) {
+        row.items.sort((a, b) => a.x - b.x);
+        row.height = row.items.reduce(
+            (height, entry) => Math.max(height, entry.y - row.anchor + entry.height),
+            0
+        );
+        if (row.items.length < 2) continue;
+        const left = row.items[0].x;
+        const right = Math.max(...row.items.map(entry => entry.x + entry.width));
+        const itemWidth = row.items.reduce((total, entry) => total + entry.width, 0);
+        const gap = Math.max(0, (right - left - itemWidth) / (row.items.length - 1));
+        let nextX = left;
+        for (const entry of row.items) {
+            entry.item.x = nextX;
+            nextX += entry.width + gap;
+        }
+    }
+
+    if (rows.length > 1) {
+        const top = rows[0].anchor;
+        const bottom = rows.reduce((lowest, row) => Math.max(lowest, row.anchor + row.height), top);
+        const totalHeight = rows.reduce((total, row) => total + row.height, 0);
+        const gap = Math.max(0, (bottom - top - totalHeight) / (rows.length - 1));
+        let nextY = top;
+        for (const row of rows) {
+            for (const entry of row.items) {
+                entry.item.y = nextY + entry.y - row.anchor;
+            }
+            nextY += row.height + gap;
+        }
+    }
+
+    renderWorkspace();
+    scheduleSave(board);
+    announce(`Arranged ${entries.length} items`);
 }
 
 function moveWorkspaceItemIntoList(item, list) {
@@ -675,6 +849,7 @@ function beginListCardDrag(event, card, parentList, element, grip) {
     document.body.appendChild(preview);
     let hasMoved = false;
     let targetListElement = null;
+    let reorderIndicator = null;
     const board = currentBoard;
     grip.setPointerCapture(event.pointerId);
     element.classList.add("is-picked-up");
@@ -685,13 +860,25 @@ function beginListCardDrag(event, card, parentList, element, grip) {
         preview.style.left = `${moveEvent.clientX - offsetX}px`;
         preview.style.top = `${moveEvent.clientY - offsetY}px`;
         const nextTarget = hasMoved ? findListAtPoint(moveEvent.clientX, moveEvent.clientY) : null;
-        if (nextTarget === parentListElement) {
-            targetListElement?.classList.remove("drop-target");
-            targetListElement = null;
-        } else if (targetListElement !== nextTarget) {
+        if (targetListElement !== nextTarget) {
             targetListElement?.classList.remove("drop-target");
             targetListElement = nextTarget;
             targetListElement?.classList.add("drop-target");
+        }
+        if (reorderIndicator) {
+            reorderIndicator.element.classList.remove(reorderIndicator.markerClass);
+            reorderIndicator = null;
+        }
+        if (nextTarget === parentListElement && hasMoved) {
+            const centerY = moveEvent.clientY - offsetY + bounds.height / 2;
+            const insertion = findListCardInsertionPoint(parentListElement, card.id, centerY);
+            if (insertion.element) {
+                insertion.element.classList.add(insertion.markerClass);
+                reorderIndicator = {
+                    element: insertion.element,
+                    markerClass: insertion.markerClass
+                };
+            }
         }
     };
     const finish = finishEvent => {
@@ -702,10 +889,26 @@ function beginListCardDrag(event, card, parentList, element, grip) {
         grip.removeEventListener("pointercancel", finish);
         element.classList.remove("is-picked-up");
         targetListElement?.classList.remove("drop-target");
+        if (reorderIndicator) {
+            reorderIndicator.element.classList.remove(reorderIndicator.markerClass);
+        }
         preview.remove();
         if (finishEvent.type !== "pointerup" || !hasMoved || currentBoard !== board) return;
 
         const dropTarget = findListAtPoint(finishEvent.clientX, finishEvent.clientY);
+        if (dropTarget === parentListElement) {
+            const centerY = finishEvent.clientY - offsetY + bounds.height / 2;
+            const insertion = findListCardInsertionPoint(parentListElement, card.id, centerY);
+            const sourceIndex = parentList.cards.findIndex(task => task.id === card.id);
+            if (sourceIndex >= 0 && insertion.index !== sourceIndex) {
+                parentList.cards.splice(sourceIndex, 1);
+                parentList.cards.splice(insertion.index, 0, card);
+                renderWorkspace();
+                scheduleSave();
+                announce("Task reordered");
+            }
+            return;
+        }
         const targetList = dropTarget && board.items.find(item =>
             item.id === dropTarget.dataset.itemId && item.kind === "list"
         );
@@ -744,20 +947,36 @@ function beginItemDrag(event, item, element, grip) {
     event.preventDefault();
     const startX = event.clientX;
     const startY = event.clientY;
-    const originalX = item.x;
-    const originalY = item.y;
+    if (!selectedItemIds.has(item.id)) setSelectedItems([item.id]);
+    const elementsById = new Map(
+        Array.from(world.querySelectorAll(".world-item"), candidate => [candidate.dataset.itemId, candidate])
+    );
+    const draggedItems = currentBoard.items
+        .filter(candidate => selectedItemIds.has(candidate.id))
+        .map(candidate => ({
+            item: candidate,
+            element: elementsById.get(candidate.id),
+            x: candidate.x,
+            y: candidate.y
+        }))
+        .filter(candidate => candidate.element);
     let hasMoved = false;
     let targetListElement = null;
     grip.setPointerCapture(event.pointerId);
-    element.classList.add("is-moving");
+    for (const dragged of draggedItems) dragged.element.classList.add("is-moving");
     const move = moveEvent => {
         if (!grip.hasPointerCapture(moveEvent.pointerId)) return;
         hasMoved ||= Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > 4;
-        item.x = originalX + (moveEvent.clientX - startX) / zoom;
-        item.y = originalY + (moveEvent.clientY - startY) / zoom;
-        element.style.left = `${item.x}px`;
-        element.style.top = `${item.y}px`;
-        const nextTarget = hasMoved && ["note", "text", "image", "task"].includes(item.kind)
+        const deltaX = (moveEvent.clientX - startX) / zoom;
+        const deltaY = (moveEvent.clientY - startY) / zoom;
+        for (const dragged of draggedItems) {
+            dragged.item.x = dragged.x + deltaX;
+            dragged.item.y = dragged.y + deltaY;
+            dragged.element.style.left = `${dragged.item.x}px`;
+            dragged.element.style.top = `${dragged.item.y}px`;
+        }
+        const nextTarget = hasMoved && draggedItems.length === 1 &&
+            ["note", "text", "image", "task"].includes(item.kind)
             ? findListAtPoint(moveEvent.clientX, moveEvent.clientY)
             : null;
         if (targetListElement !== nextTarget) {
@@ -772,12 +991,12 @@ function beginItemDrag(event, item, element, grip) {
         grip.removeEventListener("pointermove", move);
         grip.removeEventListener("pointerup", finish);
         grip.removeEventListener("pointercancel", finish);
-        element.classList.remove("is-moving");
+        for (const dragged of draggedItems) dragged.element.classList.remove("is-moving");
         targetListElement?.classList.remove("drop-target");
         const dropTarget = finishEvent.type === "pointerup" && hasMoved
             ? findListAtPoint(finishEvent.clientX, finishEvent.clientY)
             : null;
-        if (dropTarget) {
+        if (dropTarget && draggedItems.length === 1) {
             const list = currentBoard.items.find(candidate =>
                 candidate.id === dropTarget.dataset.itemId && candidate.kind === "list"
             );
@@ -884,73 +1103,7 @@ function renderComments(card, container) {
         row.append(author, text);
         comments.appendChild(row);
     }
-    if (canComment()) {
-        const form = document.createElement("form");
-        form.className = "comment-form";
-        const input = document.createElement("input");
-        input.placeholder = "Write a comment";
-        input.maxLength = 2000;
-        input.setAttribute("aria-label", "Write a comment");
-        const submit = document.createElement("button");
-        submit.textContent = "Send";
-        form.append(input, submit);
-        form.addEventListener("submit", async event => {
-            event.preventDefault();
-            if (!input.value.trim()) return;
-            submit.disabled = true;
-            try {
-                await api(`/api/boards/${currentBoard.id}/comments`, {
-                    method: "POST",
-                    body: JSON.stringify({ card_id: card.id, text: input.value })
-                });
-                await loadBoard(currentBoard.id, currentShareToken);
-            } catch (error) {
-                announce(error.message, true);
-                submit.disabled = false;
-            }
-        });
-        comments.appendChild(form);
-    }
     if (comments.childElementCount) container.appendChild(comments);
-}
-
-function addImageUploadControl(card, container) {
-    if (!canEdit()) return;
-    const targetBoard = currentBoard;
-    const controls = document.createElement("div");
-    controls.className = "item-controls";
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/png,image/jpeg,image/gif,image/webp";
-    input.hidden = true;
-    input.addEventListener("change", () => {
-        if (input.files[0]) readImageFile(input.files[0], image => {
-            if (!canEdit(targetBoard)) return;
-            card.image = image;
-            if (currentBoard === targetBoard) renderWorkspace();
-            scheduleSave(targetBoard);
-        });
-        input.value = "";
-    });
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "small-button";
-    button.textContent = card.image ? "Change image" : "Attach image";
-    button.addEventListener("click", () => input.click());
-    controls.append(input, button);
-    if (card.image) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "small-button";
-        remove.textContent = "Remove image";
-        remove.addEventListener("click", () => {
-            card.image = null;
-            renderWorkspace();
-            scheduleSave();
-        });
-        controls.appendChild(remove);
-    }
-    container.appendChild(controls);
 }
 
 function renderTaskCard(card, parentList) {
@@ -964,8 +1117,8 @@ function renderTaskCard(card, parentList) {
         grip.className = "list-task-grip";
         grip.type = "button";
         grip.textContent = "⠿";
-        grip.title = "Drag out of list";
-        grip.setAttribute("aria-label", "Drag task out of list");
+        grip.title = "Drag to reorder or move to another list or workspace";
+        grip.setAttribute("aria-label", "Drag task to reorder or move it");
         element.appendChild(grip);
     }
     if (card.title) {
@@ -992,7 +1145,6 @@ function renderTaskCard(card, parentList) {
         image.alt = "Task attachment";
         element.appendChild(image);
     }
-    addImageUploadControl(card, element);
     if (canEdit()) {
         const remove = document.createElement("button");
         remove.className = "small-button delete-task";
@@ -1001,6 +1153,7 @@ function renderTaskCard(card, parentList) {
         remove.title = "Delete task";
         remove.setAttribute("aria-label", "Delete task");
         remove.addEventListener("click", () => {
+            if (!window.confirm("Are you sure you want to delete this task?")) return;
             parentList.cards = parentList.cards.filter(task => task.id !== card.id);
             renderWorkspace();
             scheduleSave();
@@ -1021,6 +1174,7 @@ function makeWorkspaceItem(item) {
     const element = document.createElement("article");
     element.className = `world-item item-${item.kind}`;
     element.dataset.itemId = item.id;
+    element.classList.toggle("is-selected", selectedItemIds.has(item.id));
     element.style.left = `${item.x}px`;
     element.style.top = `${item.y}px`;
     if (item.color) element.style.backgroundColor = item.color;
@@ -1108,7 +1262,6 @@ function makeWorkspaceItem(item) {
             image.alt = "Task attachment";
             element.appendChild(image);
         }
-        addImageUploadControl(item, element);
         renderComments(item, element);
         createPaintOverlay(item, element);
     } else if (item.kind === "image") {
@@ -1151,9 +1304,18 @@ function makeWorkspaceItem(item) {
 
 function renderWorkspace() {
     if (!currentBoard) return;
+    const itemIds = new Set(currentBoard.items.map(item => item.id));
+    selectedItemIds = new Set([...selectedItemIds].filter(id => itemIds.has(id)));
     world.replaceChildren();
     for (const item of currentBoard.items) world.appendChild(makeWorkspaceItem(item));
     renderWorkspacePaint();
+}
+
+function setSelectedItems(itemIds) {
+    selectedItemIds = new Set(itemIds);
+    for (const element of world.querySelectorAll(".world-item")) {
+        element.classList.toggle("is-selected", selectedItemIds.has(element.dataset.itemId));
+    }
 }
 
 function distanceToSegment(point, start, end) {
@@ -1319,13 +1481,23 @@ function togglePanMode() {
     button.setAttribute("aria-pressed", String(panMode));
 }
 
-function toggleLaptopMode() {
-    laptopMode = !laptopMode;
+function setLaptopMode(enabled) {
+    if (laptopMode === enabled) return;
+    laptopMode = enabled;
     if (!laptopMode) stopLaptopPan();
+    updateToolbar();
+}
+
+function toggleLaptopMode() {
+    setLaptopMode(!laptopMode);
+}
+
+function updateLaptopModeControl() {
     const button = document.getElementById("laptop-mode-btn");
     button.classList.toggle("active", laptopMode);
     button.setAttribute("aria-pressed", String(laptopMode));
-    updateToolbar();
+    document.getElementById("laptop-mode-setting").checked = laptopMode;
+    updateLaptopSpeedControl();
 }
 
 function updateLaptopSpeedControl() {
@@ -1335,7 +1507,7 @@ function updateLaptopSpeedControl() {
     document.getElementById("laptop-pan-speed-value").value = `${laptopPanSpeed} px/s`;
     document.getElementById("laptop-pan-help").textContent = laptopMode
         ? "Hold the arrow keys to pan. Hold Shift for a temporary speed boost."
-        : "Turn on Laptop mode in the toolbar to adjust pan speed.";
+        : "Turn on Laptop mode in the toolbar or with the switch above to adjust pan speed.";
 }
 
 function stopLaptopPan() {
@@ -1420,6 +1592,9 @@ function renderShareList() {
 function openSettings() {
     document.getElementById("settings-nickname").value = profile.nickname;
     updateLaptopSpeedControl();
+    const boardManagement = document.getElementById("board-management");
+    boardManagement.hidden = currentBoard?.role !== "owner";
+    if (currentBoard) document.getElementById("settings-board-name").value = currentBoard.name;
     const sharing = document.getElementById("sharing-settings");
     const owner = currentBoard?.role === "owner";
     sharing.hidden = !owner;
@@ -1461,6 +1636,71 @@ async function saveNickname() {
         setProfile({ ...nextProfile, boards });
         if (currentBoard) boardSelect.value = currentBoard.id;
         announce("Nickname updated");
+    } catch (requestError) {
+        error.textContent = requestError.message;
+    }
+}
+
+async function renameCurrentBoard() {
+    if (currentBoard?.role !== "owner") return;
+    const board = currentBoard;
+    const name = document.getElementById("settings-board-name").value.trim();
+    const error = document.getElementById("settings-error");
+    error.textContent = "";
+    if (!name || name.length > 80) {
+        error.textContent = "Board name must be between 1 and 80 characters.";
+        return;
+    }
+    if (name === board.name) return;
+
+    try {
+        await flushPendingSave();
+        const result = await api(`/api/boards/${board.id}/name`, {
+            method: "PUT",
+            body: JSON.stringify({ name })
+        });
+        if (currentBoard !== board) return;
+        board.name = result.name;
+        boardTitle.textContent = result.name;
+        const profileBoard = profile.boards.find(candidate => candidate.id === board.id);
+        if (profileBoard) profileBoard.name = result.name;
+        const option = Array.from(boardSelect.options).find(candidate => candidate.value === board.id);
+        if (option) option.textContent = result.name;
+        document.getElementById("settings-board-name").value = result.name;
+        announce("Board renamed");
+    } catch (requestError) {
+        error.textContent = requestError.message;
+    }
+}
+
+async function deleteCurrentBoard() {
+    if (currentBoard?.role !== "owner") return;
+    const board = currentBoard;
+    if (!window.confirm(`Are you sure you want to delete “${board.name}”? This cannot be undone.`)) return;
+    const error = document.getElementById("settings-error");
+    error.textContent = "";
+
+    try {
+        await flushPendingSave();
+        await api(`/api/boards/${board.id}`, { method: "DELETE" });
+        document.getElementById("settings-dialog").close();
+        await refreshProfile();
+        if (profile.boards.length) {
+            await loadBoard(profile.boards[0].id);
+        } else {
+            currentBoard = null;
+            currentShareToken = "";
+            selectedItemIds.clear();
+            boardTitle.textContent = "No board selected";
+            accessBadge.textContent = "";
+            viewport.dataset.background = "dotted";
+            world.replaceChildren();
+            paintLayer.replaceChildren();
+            renderWorkspacePaint();
+            history.pushState({}, "", "/");
+            updateToolbar();
+        }
+        announce("Board deleted");
     } catch (requestError) {
         error.textContent = requestError.message;
     }
@@ -1518,6 +1758,8 @@ document.getElementById("image-upload").addEventListener("change", event => {
     event.target.value = "";
 });
 document.getElementById("settings-btn").addEventListener("click", openSettings);
+document.getElementById("rename-current-board-btn").addEventListener("click", renameCurrentBoard);
+document.getElementById("delete-current-board-btn").addEventListener("click", deleteCurrentBoard);
 document.getElementById("settings-form").addEventListener("submit", event => {
     event.preventDefault();
     if (document.getElementById("settings-nickname").value !== profile.nickname) saveNickname();
@@ -1565,6 +1807,9 @@ document.getElementById("laptop-pan-speed").addEventListener("input", event => {
     localStorage.setItem("laptopPanSpeed", String(laptopPanSpeed));
     updateLaptopSpeedControl();
 });
+document.getElementById("laptop-mode-setting").addEventListener("change", event => {
+    setLaptopMode(event.target.checked);
+});
 document.getElementById("add-share-btn").addEventListener("click", () => {
     const input = document.getElementById("share-nickname");
     const nickname = input.value.trim();
@@ -1594,6 +1839,24 @@ document.getElementById("copy-link-btn").addEventListener("click", async () => {
 });
 boardSelect.addEventListener("change", () => {
     loadBoard(boardSelect.value).catch(error => announce(error.message, true));
+});
+viewport.addEventListener("click", event => {
+    const itemElement = event.target.closest?.(".world-item");
+    if (!itemElement) {
+        setSelectedItems([]);
+        return;
+    }
+    if (event.target.closest(".list-task, .item-grip, button, input, textarea, select, a")) return;
+    const itemId = itemElement.dataset.itemId;
+    if (event.shiftKey) {
+        const nextSelection = new Set(selectedItemIds);
+        if (nextSelection.has(itemId)) nextSelection.delete(itemId);
+        else nextSelection.add(itemId);
+        setSelectedItems(nextSelection);
+        event.preventDefault();
+    } else {
+        setSelectedItems([itemId]);
+    }
 });
 viewport.addEventListener("pointerdown", event => {
     if (paintMode) return;
