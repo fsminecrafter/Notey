@@ -1048,6 +1048,18 @@ dialog select {
     width: 100%;
 }
 
+.export-text-content {
+    width: 100%;
+    min-height: 45vh;
+    padding: 10px;
+    resize: vertical;
+    border: 1px solid #d1d6de;
+    border-radius: 7px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
 .dialog-heading,
 .inline-form,
 .link-sharing {

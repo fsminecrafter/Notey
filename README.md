@@ -48,6 +48,9 @@ Use the toolbar to place an object at the workspace center, drag its grip to
 move it, scroll to zoom, and select Move to pan the canvas (middle-drag also
 pans). Enable Laptop mode in Settings to pan with the arrow keys (hold Shift to
 move faster). Adjust its smooth pan speed there while Laptop mode is enabled.
+Laptop mode and its speed are saved on this device. Export copies board text to
+the clipboard; if clipboard access is blocked, the selected export text opens
+so it can be copied manually.
 Drag a sticky note's bottom-right corner to resize it. Paint mode draws across
 the whole workspace; its popover lets you choose Brush or Eraser, brush size,
 and colour. Paint marks stay visible when Paint mode is off.

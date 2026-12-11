@@ -21,7 +21,7 @@ let saveTimer = null;
 let saveQueue = Promise.resolve();
 let sharingDraft = [];
 let panMode = false;
-let laptopMode = false;
+let laptopMode = localStorage.getItem("laptopMode") === "true";
 let laptopPanSpeed = Number.isFinite(savedLaptopPanSpeed) &&
     savedLaptopPanSpeed >= MIN_LAPTOP_PAN_SPEED &&
     savedLaptopPanSpeed <= MAX_LAPTOP_PAN_SPEED
@@ -1485,6 +1485,7 @@ function togglePanMode() {
 function setLaptopMode(enabled) {
     if (laptopMode === enabled) return;
     laptopMode = enabled;
+    localStorage.setItem("laptopMode", String(laptopMode));
     if (!laptopMode) stopLaptopPan();
     updateToolbar();
 }
@@ -1663,7 +1664,6 @@ async function copyExportToClipboard(text) {
     try {
         if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable.");
         await navigator.clipboard.writeText(text);
-        return;
     } catch (clipboardError) {
         const textarea = document.createElement("textarea");
         textarea.value = text;
@@ -1681,6 +1681,15 @@ async function copyExportToClipboard(text) {
     }
 }
 
+function showExportText(text) {
+    const dialog = document.getElementById("export-text-dialog");
+    const textarea = document.getElementById("export-text-content");
+    textarea.value = text;
+    dialog.showModal();
+    textarea.focus();
+    textarea.select();
+}
+
 async function exportCurrentBoard() {
     const board = currentBoard;
     if (!board) return;
@@ -1688,8 +1697,13 @@ async function exportCurrentBoard() {
     button.disabled = true;
     try {
         const text = await exportBoardAsText(board);
-        await copyExportToClipboard(text);
-        announce("Board and sub-boards copied as text");
+        try {
+            await copyExportToClipboard(text);
+            announce("Board and sub-boards copied as text");
+        } catch {
+            showExportText(text);
+            announce("Clipboard access was blocked. The export is selected for copying.");
+        }
     } catch (error) {
         announce(error.message, true);
     } finally {
@@ -1867,6 +1881,21 @@ document.getElementById("image-upload").addEventListener("change", event => {
 });
 document.getElementById("settings-btn").addEventListener("click", openSettings);
 document.getElementById("export-board-btn").addEventListener("click", exportCurrentBoard);
+document.getElementById("export-text-close-btn").addEventListener("click", () => {
+    document.getElementById("export-text-dialog").close();
+});
+document.getElementById("export-text-copy-btn").addEventListener("click", async () => {
+    const textarea = document.getElementById("export-text-content");
+    try {
+        await copyExportToClipboard(textarea.value);
+        document.getElementById("export-text-dialog").close();
+        announce("Board and sub-boards copied as text");
+    } catch {
+        textarea.focus();
+        textarea.select();
+        announce("Clipboard access was blocked. Copy the selected text with Ctrl+C or Command+C.", true);
+    }
+});
 document.getElementById("rename-current-board-btn").addEventListener("click", renameCurrentBoard);
 document.getElementById("delete-current-board-btn").addEventListener("click", deleteCurrentBoard);
 document.getElementById("settings-form").addEventListener("submit", event => {
