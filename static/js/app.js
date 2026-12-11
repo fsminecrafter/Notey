@@ -1489,14 +1489,7 @@ function setLaptopMode(enabled) {
     updateToolbar();
 }
 
-function toggleLaptopMode() {
-    setLaptopMode(!laptopMode);
-}
-
 function updateLaptopModeControl() {
-    const button = document.getElementById("laptop-mode-btn");
-    button.classList.toggle("active", laptopMode);
-    button.setAttribute("aria-pressed", String(laptopMode));
     document.getElementById("laptop-mode-setting").checked = laptopMode;
     updateLaptopSpeedControl();
 }
@@ -1508,7 +1501,7 @@ function updateLaptopSpeedControl() {
     document.getElementById("laptop-pan-speed-value").value = `${laptopPanSpeed} px/s`;
     document.getElementById("laptop-pan-help").textContent = laptopMode
         ? "Hold the arrow keys to pan. Hold Shift for a temporary speed boost."
-        : "Turn on Laptop mode in the toolbar or with the switch above to adjust pan speed.";
+        : "Turn on Laptop mode with the switch above to adjust pan speed.";
 }
 
 function stopLaptopPan() {
@@ -2038,7 +2031,6 @@ window.addEventListener("popstate", () => {
 });
 
 document.getElementById("pan-mode-btn").disabled = false;
-document.getElementById("laptop-mode-btn").disabled = false;
 document.getElementById("zoom-in-btn").disabled = false;
 document.getElementById("zoom-out-btn").disabled = false;
 document.getElementById("zoom-reset-btn").disabled = false;
@@ -2069,7 +2061,6 @@ window.addEventListener("keydown", event => {
     event.preventDefault();
     if (!event.repeat && !panMode) togglePanMode();
 });
-document.getElementById("laptop-mode-btn").addEventListener("click", toggleLaptopMode);
 window.addEventListener("keyup", event => {
     if (event.key === "Shift") laptopPanBoost = false;
     if (laptopPanKeys.delete(event.key) && !laptopPanKeys.size) lastLaptopPanTime = null;
