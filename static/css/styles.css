@@ -176,6 +176,28 @@ button:disabled {
     gap: 7px;
 }
 
+#laptop-pan-speed {
+    min-width: 0;
+    flex: 1;
+    padding: 0;
+    border: 0;
+    accent-color: #526cc5;
+}
+
+.laptop-speed-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+
+#laptop-pan-speed-value {
+    min-width: 64px;
+    color: #606a78;
+    font-size: 11px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
 #paint-size {
     min-width: 0;
     flex: 1;

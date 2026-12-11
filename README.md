@@ -47,6 +47,7 @@ python -m unittest discover -s tests
 Use the toolbar to place an object at the workspace center, drag its grip to
 move it, scroll to zoom, and select Move to pan the canvas (middle-drag also
 pans). Select Laptop to pan with the arrow keys (hold Shift to move farther).
+Adjust the smooth Laptop pan speed in Settings while Laptop mode is enabled.
 Drag a sticky note's bottom-right corner to resize it. Paint mode draws across
 the whole workspace; its popover lets you choose Brush or Eraser, brush size,
 and colour. Paint marks stay visible when Paint mode is off.

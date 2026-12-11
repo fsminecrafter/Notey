@@ -8,6 +8,9 @@ const paintLayer = document.getElementById("workspace-paint-layer");
 const paintInput = document.getElementById("workspace-paint-input");
 const colors = ["#fffb85", "#85ffb1", "#85baff", "#ff8585", "#d685ff", "#ffd685"];
 const paintColors = ["#222222", "#ffffff", "#e5484d", "#f59e0b", "#22a06b", "#388bfd", "#a855f7"];
+const MIN_LAPTOP_PAN_SPEED = 150;
+const MAX_LAPTOP_PAN_SPEED = 1800;
+const savedLaptopPanSpeed = Number(localStorage.getItem("laptopPanSpeed"));
 
 let deviceId = localStorage.getItem("deviceId");
 let deviceToken = localStorage.getItem("deviceToken");
@@ -19,6 +22,15 @@ let saveQueue = Promise.resolve();
 let sharingDraft = [];
 let panMode = false;
 let laptopMode = false;
+let laptopPanSpeed = Number.isFinite(savedLaptopPanSpeed) &&
+    savedLaptopPanSpeed >= MIN_LAPTOP_PAN_SPEED &&
+    savedLaptopPanSpeed <= MAX_LAPTOP_PAN_SPEED
+    ? savedLaptopPanSpeed
+    : 900;
+const laptopPanKeys = new Set();
+let laptopPanFrame = null;
+let lastLaptopPanTime = null;
+let laptopPanBoost = false;
 let panX = 0;
 let panY = 0;
 let zoom = 1;
@@ -162,6 +174,7 @@ function updateToolbar() {
     document.getElementById("access-badge").textContent = currentBoard?.role || "";
     document.getElementById("pan-mode-btn").classList.toggle("active", panMode);
     document.getElementById("laptop-mode-btn").classList.toggle("active", laptopMode);
+    updateLaptopSpeedControl();
     if (!editable) paintMode = false;
     document.getElementById("paint-mode-btn").classList.toggle("active", paintMode);
     updatePaintControls();
@@ -1308,10 +1321,67 @@ function togglePanMode() {
 
 function toggleLaptopMode() {
     laptopMode = !laptopMode;
+    if (!laptopMode) stopLaptopPan();
     const button = document.getElementById("laptop-mode-btn");
     button.classList.toggle("active", laptopMode);
     button.setAttribute("aria-pressed", String(laptopMode));
     updateToolbar();
+}
+
+function updateLaptopSpeedControl() {
+    const slider = document.getElementById("laptop-pan-speed");
+    slider.value = String(laptopPanSpeed);
+    slider.disabled = !laptopMode;
+    document.getElementById("laptop-pan-speed-value").value = `${laptopPanSpeed} px/s`;
+    document.getElementById("laptop-pan-help").textContent = laptopMode
+        ? "Hold the arrow keys to pan. Hold Shift for a temporary speed boost."
+        : "Turn on Laptop mode in the toolbar to adjust pan speed.";
+}
+
+function stopLaptopPan() {
+    laptopPanKeys.clear();
+    laptopPanBoost = false;
+    lastLaptopPanTime = null;
+    if (laptopPanFrame !== null) {
+        cancelAnimationFrame(laptopPanFrame);
+        laptopPanFrame = null;
+    }
+}
+
+function animateLaptopPan(timestamp) {
+    laptopPanFrame = null;
+    if (!laptopMode || !laptopPanKeys.size) {
+        lastLaptopPanTime = null;
+        return;
+    }
+
+    const elapsed = lastLaptopPanTime === null
+        ? 0
+        : Math.min(timestamp - lastLaptopPanTime, 50) / 1000;
+    lastLaptopPanTime = timestamp;
+
+    let horizontal = Number(laptopPanKeys.has("ArrowLeft")) - Number(laptopPanKeys.has("ArrowRight"));
+    let vertical = Number(laptopPanKeys.has("ArrowUp")) - Number(laptopPanKeys.has("ArrowDown"));
+    const directionLength = Math.hypot(horizontal, vertical);
+    if (directionLength) {
+        const distance = laptopPanSpeed * (laptopPanBoost ? 1.5 : 1) * elapsed / directionLength;
+        panX += horizontal * distance;
+        panY += vertical * distance;
+        updateViewTransform();
+    }
+    laptopPanFrame = requestAnimationFrame(animateLaptopPan);
+}
+
+function startLaptopPan() {
+    if (laptopPanFrame !== null) return;
+    lastLaptopPanTime = null;
+    laptopPanFrame = requestAnimationFrame(animateLaptopPan);
+}
+
+function isLaptopPanKeyTarget(target) {
+    return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement || target.isContentEditable ||
+        (target instanceof Element && target.closest("dialog"));
 }
 
 function renderShareList() {
@@ -1349,6 +1419,7 @@ function renderShareList() {
 
 function openSettings() {
     document.getElementById("settings-nickname").value = profile.nickname;
+    updateLaptopSpeedControl();
     const sharing = document.getElementById("sharing-settings");
     const owner = currentBoard?.role === "owner";
     sharing.hidden = !owner;
@@ -1489,6 +1560,11 @@ document.querySelector(".close-dialog").addEventListener("click", () => {
     document.getElementById("settings-dialog").close();
 });
 document.getElementById("settings-nickname").addEventListener("change", saveNickname);
+document.getElementById("laptop-pan-speed").addEventListener("input", event => {
+    laptopPanSpeed = Number(event.target.value);
+    localStorage.setItem("laptopPanSpeed", String(laptopPanSpeed));
+    updateLaptopSpeedControl();
+});
 document.getElementById("add-share-btn").addEventListener("click", () => {
     const input = document.getElementById("share-nickname");
     const nickname = input.value.trim();
@@ -1599,17 +1675,14 @@ window.addEventListener("resize", () => {
 });
 window.addEventListener("keydown", event => {
     const target = event.target;
+    if (laptopMode && event.key === "Shift") {
+        laptopPanBoost = true;
+    }
     if (laptopMode && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.key) &&
-        !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ||
-            target instanceof HTMLSelectElement || target.isContentEditable ||
-            (target instanceof Element && target.closest("dialog")))) {
+        !isLaptopPanKeyTarget(target)) {
         event.preventDefault();
-        const distance = event.shiftKey ? 100 : 40;
-        if (event.key === "ArrowUp") panY += distance;
-        if (event.key === "ArrowDown") panY -= distance;
-        if (event.key === "ArrowLeft") panX += distance;
-        if (event.key === "ArrowRight") panX -= distance;
-        updateViewTransform();
+        laptopPanKeys.add(event.key);
+        startLaptopPan();
         return;
     }
     if (event.code !== "Space" || target instanceof HTMLInputElement ||
@@ -1619,8 +1692,11 @@ window.addEventListener("keydown", event => {
 });
 document.getElementById("laptop-mode-btn").addEventListener("click", toggleLaptopMode);
 window.addEventListener("keyup", event => {
+    if (event.key === "Shift") laptopPanBoost = false;
+    if (laptopPanKeys.delete(event.key) && !laptopPanKeys.size) lastLaptopPanTime = null;
     if (event.code === "Space" && panMode) togglePanMode();
 });
+window.addEventListener("blur", stopLaptopPan);
 initialize().then(() => {
     if (!panX && !panY) {
         panX = viewport.clientWidth / 2;
